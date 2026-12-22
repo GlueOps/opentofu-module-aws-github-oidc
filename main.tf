@@ -7,6 +7,7 @@ locals {
     github_org            = r.github_org != null ? r.github_org : var.github_org.name
     github_org_id         = r.github_org_id != null ? r.github_org_id : var.github_org.id
     policy_arns           = r.policy_arns
+    s3_state_access       = r.s3_state_access
     state_account         = r.state_account != null ? r.state_account : var.repo_defaults.state_account
     assume_existing_roles = r.assume_existing_roles
     default_branch        = r.default_branch != null ? r.default_branch : var.repo_defaults.default_branch
@@ -59,6 +60,7 @@ locals {
     length("${local.prefixes.s3_state}${repo}") <= local.role_max_length
     ? "${local.prefixes.s3_state}${repo}"
     : "${local.prefixes.s3_state}${substr(repo, 0, local._name.s3_state.max_trunk)}${local.hash_separator}${substr(sha256(repo), 0, local.hash_suffix_length)}"
+    if cfg.s3_state_access
   }
 
   custom_role_names = { for key, cfg in local.custom_roles_flat : key =>
@@ -69,6 +71,7 @@ locals {
 
   state_prefixes = { for repo, cfg in local.repos : repo =>
     "${lower(cfg.github_org)}/${lower(repo)}"
+    if cfg.s3_state_access
   }
 
   tags = { for repo, cfg in local.repos : repo => merge(
@@ -161,11 +164,11 @@ resource "aws_iam_role_policy_attachment" "github_oidc" {
 
 # --- Inline assume-role policies ---
 #
-# Every repo can always assume its own S3 state role, independent of any
-# managed policies attached — attaching a managed policy must never silently
-# remove state-backend access. Custom sub-account roles that list the repo in
-# trusted_oidc_repos are granted here too, so the grant never has to be
-# hand-written by the caller.
+# Every repo can assume its own S3 state role unless it sets s3_state_access =
+# false, independent of any managed policies attached — attaching a managed
+# policy must never silently remove state-backend access. Custom sub-account
+# roles that list the repo in trusted_oidc_repos are granted here too, so the
+# grant never has to be hand-written by the caller.
 
 locals {
   repo_custom_role_arns = { for repo in keys(local.repos) : repo => {
@@ -176,7 +179,11 @@ locals {
 }
 
 resource "aws_iam_role_policy" "github_oidc_assume_roles" {
-  for_each = local.repos
+  # IAM rejects a policy with no resources. The conditional, not ||, keeps for_each known when
+  # trusted_oidc_repos is only known after apply.
+  for_each = { for repo, cfg in local.repos : repo => cfg
+    if cfg.s3_state_access ? true : length(cfg.assume_existing_roles) > 0 || length(local.repo_custom_role_arns[repo]) > 0
+  }
 
   name = "AssumeRoles"
   role = aws_iam_role.github_oidc[each.key].id
@@ -187,7 +194,7 @@ resource "aws_iam_role_policy" "github_oidc_assume_roles" {
       Action = "sts:AssumeRole"
       Resource = concat(
         [for acct, role in each.value.assume_existing_roles : "arn:aws:iam::${try(var.account_ids[acct], null)}:role/${role}"],
-        ["arn:aws:iam::${try(var.account_ids[each.value.state_account], null)}:role/${local.s3_state_role_names[each.key]}"],
+        each.value.s3_state_access ? ["arn:aws:iam::${try(var.account_ids[each.value.state_account], null)}:role/${local.s3_state_role_names[each.key]}"] : [],
         values(local.repo_custom_role_arns[each.key]),
       )
     }]
@@ -195,10 +202,10 @@ resource "aws_iam_role_policy" "github_oidc_assume_roles" {
 
   lifecycle {
     precondition {
-      condition = contains(keys(var.account_ids), each.value.state_account) && alltrue([
+      condition = (each.value.s3_state_access ? contains(keys(var.account_ids), each.value.state_account) : true) && alltrue([
         for acct in keys(each.value.assume_existing_roles) : contains(keys(var.account_ids), acct)
       ])
-      error_message = "Repo ${each.key}: state_account (${each.value.state_account}) and every assume_existing_roles key must exist in account_ids."
+      error_message = "Repo ${each.key}: state_account (${coalesce(each.value.state_account, "none")}) and every assume_existing_roles key must exist in account_ids."
     }
   }
 }

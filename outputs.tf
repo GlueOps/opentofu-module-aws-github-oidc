@@ -14,7 +14,7 @@ output "oidc_role_names" {
 }
 
 output "s3_state_role_names" {
-  description = "Map of repo name to computed S3 state role name (for use in sub-accounts)"
+  description = "Map of repo name to computed S3 state role name (for use in sub-accounts). Leaves out repos with s3_state_access = false."
   value       = local.s3_state_role_names
 }
 
@@ -24,7 +24,7 @@ output "custom_role_names" {
 }
 
 output "state_prefixes" {
-  description = "Map of repo name to S3 state file prefix (org/repo, lowercased)"
+  description = "Map of repo name to S3 state file prefix (org/repo, lowercased). Leaves out repos with s3_state_access = false."
   value       = local.state_prefixes
 }
 
@@ -41,7 +41,7 @@ output "sub_account_inputs" {
       oidc_role_arn      = aws_iam_role.github_oidc[repo].arn
       state_prefix       = local.state_prefixes[repo]
       tags               = local.tags[repo]
-    } if cfg.state_account == acct }
+    } if cfg.s3_state_access && cfg.state_account == acct }
     custom_roles = { for key, cfg in local.custom_roles_flat : key => {
       role_name          = local.custom_role_names[key]
       policy_arns        = cfg.policy_arns
@@ -53,13 +53,13 @@ output "sub_account_inputs" {
 }
 
 output "workflow_config" {
-  description = "Per-repo values a GitHub Actions workflow needs: the role to assume via OIDC, the state-backend role ARN and key prefix, and the downstream role ARNs it may assume."
+  description = "Per-repo values a GitHub Actions workflow needs: the role to assume via OIDC, the state-backend role ARN and key prefix, and the downstream role ARNs it may assume. The state values are null for repos with s3_state_access = false."
   # try() fallbacks never reach consumers: the AssumeRoles precondition
   # rejects any plan whose accounts are missing from account_ids.
   value = { for repo, cfg in local.repos : repo => {
     role_to_assume     = aws_iam_role.github_oidc[repo].arn
-    state_role_arn     = "arn:aws:iam::${try(var.account_ids[cfg.state_account], "unknown")}:role/${local.s3_state_role_names[repo]}"
-    state_prefix       = local.state_prefixes[repo]
+    state_role_arn     = cfg.s3_state_access ? "arn:aws:iam::${try(var.account_ids[cfg.state_account], "unknown")}:role/${local.s3_state_role_names[repo]}" : null
+    state_prefix       = cfg.s3_state_access ? local.state_prefixes[repo] : null
     existing_role_arns = { for acct, role in cfg.assume_existing_roles : acct => "arn:aws:iam::${try(var.account_ids[acct], "unknown")}:role/${role}" }
     custom_role_arns   = local.repo_custom_role_arns[repo]
   } }
