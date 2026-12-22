@@ -24,6 +24,8 @@ In the config that calls this module, append to `github_repos`:
 }
 ```
 
+If the repo keeps no state in S3, such as a test suite, add `s3_state_access = false`.
+
 Everything else (org, state account, default branch, PR access) comes from `github_org` /
 `repo_defaults` — add a field to the entry only to deviate. If the repo needs custom
 scoped roles in another account, also add an entry under `custom_roles[account]`
@@ -33,7 +35,8 @@ listing the repo in `trusted_oidc_repos`.
 
 Expect: one new IAM role + one inline `AssumeRoles` policy in the management account, and
 one S3 state role in the state account (via the sub-account module). Nothing else should
-change.
+change. With `s3_state_access = false` there is no state role, and no inline policy if the
+repo has no roles to assume.
 
 ## 4. Wire the repo's workflow
 
