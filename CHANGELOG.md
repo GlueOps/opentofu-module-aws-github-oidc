@@ -1,5 +1,12 @@
 # Changelog
 
+## [5.2.0](https://github.com/GlueOps/opentofu-module-aws-github-oidc/compare/v5.1.0...v5.2.0) (2026-12-22)
+
+
+### Features
+
+* allow repos without S3 state access ([#64](https://github.com/GlueOps/opentofu-module-aws-github-oidc/issues/64)) ([fb5fbab](https://github.com/GlueOps/opentofu-module-aws-github-oidc/commit/fb5fbab7b0547b8c7d1d8683dcea37b652e24406))
+
 ## [5.1.0](https://github.com/GlueOps/opentofu-module-aws-github-oidc/compare/v5.0.0...v5.1.0) (2026-08-23)
 
 
