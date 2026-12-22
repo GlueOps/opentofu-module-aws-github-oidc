@@ -1,11 +1,12 @@
 variable "github_repos" {
-  description = "GitHub repos to create OIDC roles for. `repo_id` (and, when overriding, `github_org_id`) are the immutable numeric GitHub IDs — find them with: gh api repos/ORG/REPO --jq '.id, .owner.id'. Per-repo values override `github_org` / `repo_defaults`. The trust policy accepts only workflows on the repo's default branch; `allow_pull_requests = true` also accepts pull_request-triggered runs (required for plan-on-PR pipelines), and `override_subs` replaces the default sub-claim patterns entirely."
+  description = "GitHub repos to create OIDC roles for. `repo_id` (and, when overriding, `github_org_id`) are the immutable numeric GitHub IDs — find them with: gh api repos/ORG/REPO --jq '.id, .owner.id'. Per-repo values override `github_org` / `repo_defaults`. The trust policy accepts only workflows on the repo's default branch; `allow_pull_requests = true` also accepts pull_request-triggered runs (required for plan-on-PR pipelines), and `override_subs` replaces the default sub-claim patterns entirely. `s3_state_access = false` is for repos that keep no state in S3: no state role is configured or granted, and `state_account` is not needed."
   type = list(object({
     repo_name             = string
     repo_id               = string
     github_org            = optional(string)
     github_org_id         = optional(string)
     policy_arns           = optional(list(string), [])
+    s3_state_access       = optional(bool, true)
     state_account         = optional(string)
     assume_existing_roles = optional(map(string), {})
     default_branch        = optional(string)
@@ -44,9 +45,9 @@ variable "github_repos" {
   validation {
     condition = alltrue([
       for r in var.github_repos :
-      (r.state_account != null ? r.state_account : var.repo_defaults.state_account) != null
+      !r.s3_state_access || (r.state_account != null ? r.state_account : var.repo_defaults.state_account) != null
     ])
-    error_message = "Every repo must resolve a state_account — set repo_defaults.state_account or state_account on the repo entry."
+    error_message = "Every repo must resolve a state_account — set repo_defaults.state_account or state_account on the repo entry, or s3_state_access = false if the repo keeps no state in S3."
   }
 
   validation {
